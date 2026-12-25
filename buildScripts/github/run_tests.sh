@@ -35,7 +35,26 @@ record_error() {
 	fi
 }
 
-PYTHONQT_RUN_ONLY_MEMORY_TESTS="true" make check -k -s || record_error $?
+if [[ ${COLLECT_COVERAGE:-false} == true ]]; then
+	# Exclude counters from build-time tools such as qrxc.
+	find "$PWD" -name '*.gcda' -type f -delete
+fi
+if PYTHONQT_RUN_ONLY_MEMORY_TESTS=true make check -k -s; then
+	if [[ ${COLLECT_COVERAGE:-false} == true ]]; then
+		build_dir="$PWD"
+		mkdir -p "$build_dir/coverage/html"
+		(cd "$repo_root" && gcovr --root . -j 4 \
+			--filter '^(plugins|qrgraph|qrgui|qrkernel|qrmc|qrrepo|qrtext|qrutils|qrxc)/' \
+			--exclude '(.*/)?(thirdparty|generated)/' --exclude '(.*/)?(moc_|qrc_|ui_)' \
+			--gcov-exclude-directories '(.*/)?thirdparty$' \
+			--exclude-throw-branches --exclude-unreachable-branches \
+			--json "$build_dir/coverage/coverage.json" --json-summary "$build_dir/coverage/summary.json" \
+			--html-details "$build_dir/coverage/html/index.html" \
+			--markdown-summary "$build_dir/coverage/summary.md" "$build_dir") || record_error $?
+	fi
+else
+	record_error $?
+fi
 (cd bin && eval "$TESTS") || record_error $?
 
 if [ ! -r tests_qrs.7z ]; then
@@ -64,9 +83,10 @@ if [ "$archive_ok" -eq 1 ]; then
 fi
 
 XML_PREPOCESSOR_TEST_DIR="$(dirname $(realpath ${BASH_SOURCE[0]}))"/../tests/xml-preprocessor-tests/
-XML_PREPOCESSOR_OUTPUT_FILE="$XML_PREPOCESSOR_TEST_DIR/system_library.xml"
+XML_PREPOCESSOR_OUTPUT_FILE="$PWD/system_library.xml"
 XML_PREPOCESSOR_TEST_FILE="$XML_PREPOCESSOR_TEST_DIR/system_library.qrs"
 XML_PREPOCESSOR_EXPECTED_FILE="$XML_PREPOCESSOR_TEST_DIR/system_library_expected.xml"
+rm -f "$XML_PREPOCESSOR_OUTPUT_FILE"
 TRIK_PREPROCESSOR_XML_OUTPUT="$XML_PREPOCESSOR_OUTPUT_FILE" bin/2D-model --close "$XML_PREPOCESSOR_TEST_FILE" || true
 diff "$XML_PREPOCESSOR_OUTPUT_FILE" "$XML_PREPOCESSOR_EXPECTED_FILE" || record_error $?
 
